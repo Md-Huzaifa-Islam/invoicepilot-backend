@@ -130,7 +130,7 @@
       "typeVersion": 4.2,
       "position": [
         700,
-        160
+        320
       ],
       "parameters": {
         "method": "POST",
@@ -157,8 +157,8 @@
       "type": "n8n-nodes-base.stopAndError",
       "typeVersion": 1,
       "position": [
-        920,
-        160
+        960,
+        320
       ],
       "parameters": {
         "errorMessage": "=Extraction failed for invoice {{ $('When called by intake').item.json.invoiceId }}"
@@ -171,7 +171,7 @@
       "typeVersion": 2.2,
       "position": [
         960,
-        -260
+        -300
       ],
       "parameters": {
         "conditions": {
@@ -205,8 +205,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1200,
-        -280
+        1240,
+        -400
       ],
       "parameters": {
         "source": "database",
@@ -226,8 +226,8 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1200,
-        -120
+        1240,
+        -240
       ],
       "parameters": {}
     },
@@ -238,7 +238,7 @@
       "typeVersion": 3.2,
       "position": [
         960,
-        40
+        60
       ],
       "parameters": {
         "rules": {
@@ -326,8 +326,8 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1200,
-        -20
+        1240,
+        -60
       ],
       "parameters": {
         "source": "database",
@@ -347,8 +347,8 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1200,
-        120
+        1240,
+        100
       ],
       "parameters": {}
     },
@@ -358,7 +358,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        1200,
+        1240,
         260
       ],
       "parameters": {}

@@ -22,3 +22,9 @@ Phases follow spec §12. Each entry: what was done, how it was verified, what's 
 - Verified: fresh `docker compose down -v && make up` → healthy, workflows active, owner + key created; `make seed` 19 s → 27 exported, ML-3 rejected (math), QD-4 duplicate, NW-5 byte-identical copy rejected at intake, VC-1 new vendor added on approval, QD-2 approved by the admin (above the limit); `pnpm test:e2e` 7/7 against the live stack (workflow JSON schema; webhook auth; upload → NEEDS_REVIEW with the bank-change flag + anomaly notification; duplicate file; e-mail with an ignored attachment; export with a simulated outage → 3 attempts → FAILED + notification → retry → EXPORTED in the CSV); API 64 tests.
 - Found & fixed: `docker compose up` re-ran n8n-init and briefly deactivated workflows under a running n8n (now hash-guarded, `make n8n-reload` for edits); `--wait` failed on the finished setup container (API now depends on it); the folder watcher fired once for `incoming/` itself; generator output was root-owned (runs as the host user).
 - Next: README, architecture doc, accuracy report, portfolio doc; then the frontend repo.
+
+## Docs and measurements (2026-10-21)
+
+- Done: README (results, mermaid flow, workflow table, n8n canvas screenshots, human-in-the-loop & fraud checks, accuracy), `docs/architecture.md`, `docs/accuracy.md` (`make eval`: seed set + two held-out sets), `docs/portfolio.md`.
+- Measured on a fresh seed + the 10 demo invoices e-mailed in: 28 of 39 straight-through (72%), arrival → exported 0.9 s average on that path, every seeded duplicate / math / fraud case flagged before export, the low-confidence scan held.
+- Found & fixed: n8n-setup hit n8n's REST API before it was mounted (404 in CI; now waits for /rest/settings); `seed/output` was created root-owned by compose in CI (make up creates it first); workflow 10's canvas had overlapping nodes.
