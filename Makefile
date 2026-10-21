@@ -7,7 +7,7 @@ UV ?= uv
 
 # Mounted folders must be writable by the containers' users.
 up:
-	@chmod -R a+rwX inbox-drop exports 2>/dev/null || true
+	@mkdir -p seed/output && chmod -R a+rwX inbox-drop exports seed/output 2>/dev/null || true
 	$(DC) up -d --build --wait
 
 down:

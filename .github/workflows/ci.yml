@@ -77,8 +77,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Boot postgres, extractor, n8n (+ init import, setup) and the API
         run: |
-          chmod -R a+rwX inbox-drop exports
-          docker compose up -d --build --wait
+          make up
           curl -fsS http://localhost:4060/api/ready
           docker compose logs n8n-init n8n-setup
       - name: Generate the 40 invoices and replay 30 through n8n
