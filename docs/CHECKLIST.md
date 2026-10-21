@@ -1,0 +1,32 @@
+# InvoicePilot Backend — Checklist
+
+Spec: `requirements/PROJECT_REQUIREMENTS.md`. This repo holds the API, extractor, n8n workflows,
+seed and compose stack. Companion repo: `invoicepilot-frontend`.
+Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blocked.
+
+### Phase 1 — Compose, n8n init import, skeletons, CI
+- [ ] Compose: postgres, n8n, n8n-init (import + publish), n8n-setup (owner + API key), extractor, api
+- [ ] API skeleton (Hono, health, migrations), CI (python + node + docker boot)
+
+### Phase 2 — Seed invoice generator
+- [x] 8 vendors × 3 layouts, 40 invoices with ground truth, deterministic
+- [x] 5 scanned images (noise + rotation), 3 duplicates, 2 math errors, 1 bank change, 1 huge total
+- [x] 30 history / 10 pending (`inbox-drop/pending`)
+
+### Phase 3 — Extractor
+- [x] Text vs scanned detection, Tesseract OCR with clean-up, deskew angle returned
+- [x] Mock (heuristic) provider; every field has value, confidence, sourceText, bbox
+- [x] OpenAI + Anthropic providers: structured output, repair retry, verification, fallback
+- [x] `/extract`, `/render`, `/health`; accuracy ≥ 90% test; OCR path test
+
+### Phase 4 — DB, internal API, rules, routing
+- [ ] Drizzle schema (spec §5), auth (CLERK/ADMIN), seed users
+- [ ] Internal API (shared secret) for n8n: documents, invoices, events
+- [ ] Rules: math, dates, vendor fuzzy match, duplicates (hash / vendor+number / vendor+total+7 days), anomalies (3× avg, bank change, missing PO)
+- [ ] Routing: auto-approve vs NEEDS_REVIEW with reasons; approval chain
+
+### Phase 5 — n8n workflows 01, 02, 99 + e2e
+### Phase 6 — Review API (edits → corrections, live re-validation, approve/reject/duplicate)
+### Phase 7 — Export workflow 03 (CSV default, Sheets optional), retries + notification
+### Phase 8 — Notifications 04, dashboard, workflows API, vendors, settings
+### Phase 9 — Email simulator, docs, final verification

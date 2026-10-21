@@ -1,0 +1,34 @@
+# dependencies
+node_modules/
+.pnpm-store/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# builds
+dist/
+*.tsbuildinfo
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# runtime data (kept as folders)
+seed/output/
+inbox-drop/incoming/*
+inbox-drop/pending/*
+inbox-drop/processed/*
+!inbox-drop/**/.gitkeep
+exports/*
+!exports/.gitkeep
+
+# misc
+coverage/
+.DS_Store
+*.log
+.vscode/
+.idea/
