@@ -28,3 +28,7 @@ Phases follow spec §12. Each entry: what was done, how it was verified, what's 
 - Done: README (results, mermaid flow, workflow table, n8n canvas screenshots, human-in-the-loop & fraud checks, accuracy), `docs/architecture.md`, `docs/accuracy.md` (`make eval`: seed set + two held-out sets), `docs/portfolio.md`.
 - Measured on a fresh seed + the 10 demo invoices e-mailed in: 28 of 39 straight-through (72%), arrival → exported 0.9 s average on that path, every seeded duplicate / math / fraud case flagged before export, the low-confidence scan held.
 - Found & fixed: n8n-setup hit n8n's REST API before it was mounted (404 in CI; now waits for /rest/settings); `seed/output` was created root-owned by compose in CI (make up creates it first); workflow 10's canvas had overlapping nodes.
+
+## Final verification (2026-10-21)
+
+- Clean-room run from fresh GitHub clones of both repos (no `.env`, fresh volumes): `make up` healthy in 2 min 17 s (workflows imported and published, owner + API key created), `make seed` 19 s (27 exported, 2 rejected, 10 pending), `/api/ready` all up; n8n e2e 7/7; API 66, extractor 42 (OCR in Docker), seed 7 tests; frontend 11 unit tests and Playwright 3/3 against the clone's stack. CI green on both repos (frontend e2e job skipped while the repos are private).

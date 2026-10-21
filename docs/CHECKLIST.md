@@ -39,4 +39,4 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 ### Phase 9 — Email simulator, docs, final verification
 - [x] Email simulator API + mailbox claim/finish
 - [x] README (n8n screenshots, mermaid, human-in-the-loop & fraud checks, accuracy table), architecture, accuracy report, portfolio.md
-- [ ] Clean-room run from fresh clones; CI green
+- [x] Clean-room run from fresh clones; CI green
