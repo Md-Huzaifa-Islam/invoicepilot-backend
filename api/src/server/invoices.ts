@@ -8,6 +8,7 @@ import { db, type DbOrTx } from '../db/client.js';
 import {
   corrections,
   documents,
+  emailMessages,
   exportAttempts,
   invoices,
   pipelineEvents,
@@ -104,6 +105,16 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
   const sha256 = createHash('sha256').update(input.data).digest('hex');
   const existing = await findBySha(sha256);
   if (existing) {
+    if (input.messageId) {
+      await recordAttachment(
+        db(),
+        input.messageId,
+        input.filename,
+        `duplicate file of invoice ${existing.invoiceId}`,
+        existing.documentId,
+        existing.invoiceId,
+      );
+    }
     // Shown on the original's timeline and counted as a caught duplicate.
     await event(db(), existing.invoiceId, existing.documentId, 'received', 'info', {
       duplicateFile: true,
@@ -135,6 +146,15 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
         .insert(invoices)
         .values({ documentId: id })
         .returning({ id: invoices.id });
+      if (input.messageId)
+        await recordAttachment(
+          tx,
+          input.messageId,
+          input.filename,
+          `received → invoice ${inv!.id}`,
+          id,
+          inv!.id,
+        );
       await event(tx, inv!.id, id, 'received', 'ok', {
         source: input.source,
         filename: input.filename,
@@ -149,6 +169,25 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
     if (raced) return raced;
     throw err;
   }
+}
+
+/** Updates the outcome of one attachment in the e-mail intake log. */
+async function recordAttachment(
+  tx: DbOrTx,
+  messageId: string,
+  filename: string,
+  outcome: string,
+  documentId: string | null,
+  invoiceId: string | null,
+): Promise<void> {
+  const [msg] = await tx.select().from(emailMessages).where(eq(emailMessages.messageId, messageId));
+  if (!msg) return;
+  const attachments = msg.attachments.map((a) =>
+    a.filename === filename
+      ? { ...a, outcome, documentId: documentId ?? undefined, invoiceId: invoiceId ?? undefined }
+      : a,
+  );
+  await tx.update(emailMessages).set({ attachments }).where(eq(emailMessages.id, msg.id));
 }
 
 async function findBySha(sha256: string): Promise<IntakeResult | null> {
@@ -296,7 +335,7 @@ function columnsFrom(fields: ExtractedFields) {
   };
 }
 
-/** Runs the rules and routes a freshly extracted invoice (system decision). */
+/** Runs the rules and routes a freshly extracted invoice (system decision; n8n acts on it). */
 export async function validateAndRoute(invoiceId: string): Promise<ValidationOutcome> {
   const inv = await getRow(invoiceId);
   if (!inv.fields || !inv.lineItems) throw conflict('Invoice has not been extracted yet');
@@ -341,13 +380,7 @@ export async function validateAndRoute(invoiceId: string): Promise<ValidationOut
       });
     }
   });
-  if (decision.anomalies.length > 0) {
-    await trigger(WEBHOOKS.anomaly, {
-      invoiceId: inv.id,
-      rules: decision.anomalies.map((a) => a.id),
-    });
-  }
-  if (decision.status === 'APPROVED') await requestExport(inv.id);
+  // n8n (workflow 10) branches on this answer: export when APPROVED, alert on anomalies.
   return {
     invoiceId: inv.id,
     status: decision.status,

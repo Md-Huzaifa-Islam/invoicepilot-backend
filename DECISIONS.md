@@ -46,3 +46,23 @@ One line per decision, with the reason. Spec: `requirements/PROJECT_REQUIREMENTS
 - Page images for the viewer: the API asks the extractor's `/render` with the stored deskew angle and caches the PNG in storage.
 - Email simulator writes `inbox-drop/incoming/<folder>/` with the attachments and `message.json` last (temp name + rename), so the folder watcher never reads a half-written message. When n8n logs the e-mail, the API moves the folder to `processed/`.
 - Ports: Postgres 5450, API 4060, extractor 8060, n8n 5678, web 3060; network `invoicepilot-net`. Postgres 17 (n8n 2.44 warns that 16 is outside its supported range).
+
+## n8n
+- n8n 2.44.4 (newest patch ≥ 2 weeks old at build time), Postgres backend in its own `n8n` schema of the shared database.
+- Import: `n8n-init` (one-shot, same image) imports the credential and `n8n/workflows/*.json` via the CLI, then `publish:workflow` for each JSON marked `"active": true` — `import:workflow --activeState=fromJson` is refused outside queue mode. Workflows keep fixed 16-character ids so Execute Workflow nodes and the error-workflow setting can reference them.
+- `n8n-init` stores a hash of the workflows + secret and does nothing when they're unchanged: `docker compose up` re-runs one-shot containers, and importing while n8n runs briefly deactivates workflows (a sub-workflow call failed with "Workflow is not active" while testing). Workflow edits go through `make n8n-reload` (import, then restart n8n).
+- `n8n-setup` (one-shot, after n8n is healthy) creates the owner account over n8n's REST API and a read-only public-API key (workflow/execution list + read), written to a shared volume the API reads for the /workflows page. The API waits for it, so `docker compose up --wait` succeeds.
+- The shared secret lives in an imported Header Auth credential (`ipInternalSecret`), used both by the webhooks (header auth) and by every HTTP node calling the app. Service URLs come from `$env.API_BASE_URL` / `$env.EXTRACTOR_BASE_URL` (env access enabled), so one JSON works on any deployment.
+- Workflows: 01 upload (webhook → store → answer the app → 10), 02 e-mail folder watcher, 02b IMAP (inactive until credentials), 03 export, 04 notifications, 10 shared processing sub-flow (spec's "same sub-flow … Execute Workflow"), 99 error handler attached to all others.
+- n8n does the branching after extraction (spec 01 "branch on status"): workflow 10 calls 04 for anomalies and 03 for APPROVED invoices; the app only triggers 03 for approvals made by people.
+- The processing sub-flow receives only `{documentId, invoiceId}` and downloads the stored file from the app, instead of passing binaries between workflows.
+- Mock e-mail = folder watcher: Local File Trigger on `addDir` in `inbox-drop/incoming` (re-enabled with `NODES_EXCLUDE=[]`; file access restricted to `/inbox-drop`), polling mode (works on Docker Desktop bind mounts), `ignoreInitial: false` so messages dropped while n8n was down are picked up at start. The simulator writes a complete folder in `.staging/` and renames it in, so each e-mail is exactly one event; the app *claims* a folder by renaming it to `processing/`, so a message is handled once even if the watcher fires twice. The one start-up event for `incoming/` itself goes to a "Watcher started" no-op.
+- Real IMAP (02b) uses the same steps (log e-mail, store accepted attachments, run 10) and is shipped inactive: activating it needs an IMAP credential, which is an owner key (docs/portfolio.md).
+- Export retries: the export HTTP node retries 3 times, 3 s apart; its error output marks the invoice FAILED, which sends the notification.
+- Schedules: due-soon reminders hourly, digest daily at 08:00 (`GENERIC_TIMEZONE` = `BUSINESS_TIMEZONE`).
+
+## Seed
+- `make seed` = generate (dated around today) + replay: uploads go to n8n's webhook and e-mails into the mailbox folder, exactly like production; reviewers act through the HTTP API; nothing is inserted behind the pipeline's back except users, vendor master and settings.
+- Simulated reviewers correct exactly the fields the extractor got wrong (compared with the generator's ground truth), so the dashboard's accuracy-from-corrections is the real extraction accuracy on those invoices. Decisions follow the scenario (math error → reject as printed, re-sent copy → mark duplicate, new vendor → approve and add to master, above the limit → admin approval).
+- Timestamps are moved to each invoice's arrival day (working hours) afterwards; machine durations are kept as measured, reviewer actions are placed 1–26 h after arrival (simulated).
+- All 30 history invoices are completed; the live review queue comes from the 10 pending invoices (spec §9), dropped with the Email simulator or uploaded.

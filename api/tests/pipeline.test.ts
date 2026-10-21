@@ -94,12 +94,12 @@ describe('intake', () => {
 });
 
 describe('extraction results → validation → routing', () => {
-  it('auto-approves a clean, confident invoice and triggers the export workflow', async () => {
+  it('auto-approves a clean, confident invoice (n8n starts the export from the answer)', async () => {
     await seedVendor();
     const res = await intake();
     expect(res.status).toBe('APPROVED');
-    expect(hooks.map((h) => h.path)).toEqual(['export-approved']);
-    expect(hooks[0]!.body).toEqual({ invoiceId: res.invoiceId });
+    expect(res.anomalies).toEqual([]);
+    expect(hooks).toEqual([]); // the workflow branches; the API calls nothing back
     const events = await db()
       .select()
       .from(pipelineEvents)
@@ -114,17 +114,11 @@ describe('extraction results → validation → routing', () => {
     expect(hooks).toEqual([]);
   });
 
-  it('flags a bank-detail change, holds it and triggers the anomaly workflow', async () => {
+  it('flags a bank-detail change and holds it, telling n8n it is an anomaly', async () => {
     await seedVendor();
     const res = await intake({ bankAccount: 'GB02MIDL40051572880314' });
     expect(res.status).toBe('NEEDS_REVIEW');
     expect(res.anomalies.map((a) => a.id)).toEqual(['bank_details_changed']);
-    expect(hooks).toEqual([
-      {
-        path: 'notify-anomaly',
-        body: { invoiceId: res.invoiceId, rules: ['bank_details_changed'] },
-      },
-    ]);
   });
 
   it('catches a re-sent invoice number and a same-total re-issue within 7 days', async () => {

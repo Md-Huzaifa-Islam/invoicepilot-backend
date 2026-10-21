@@ -1,0 +1,476 @@
+{
+  "id": "ipIntakeEmail002",
+  "name": "02 Intake: e-mail (mailbox folder)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "c4a647a3-45bc-50f6-af40-dc3b5d0b9622",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## E-mail intake (mock mailbox)\nEach e-mail is a folder in `/inbox-drop/incoming` (written by the **Email simulator** page, or by **02b** from a real IMAP inbox).\n\nThe app *claims* the folder (atomic rename, so a message is handled once), logs the sender, and lists attachments. PDF/PNG/JPG are stored and processed through **10**; anything else is ignored and logged.",
+        "width": 560,
+        "height": 240,
+        "color": 7
+      }
+    },
+    {
+      "id": "a45c226b-d69c-59ef-a4bf-ea1b903c16cb",
+      "name": "New e-mail in mailbox folder",
+      "type": "n8n-nodes-base.localFileTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "triggerOn": "folder",
+        "path": "/inbox-drop/incoming",
+        "events": [
+          "addDir"
+        ],
+        "options": {
+          "depth": 0,
+          "ignoreInitial": false,
+          "usePolling": true,
+          "awaitWriteFinish": false
+        }
+      }
+    },
+    {
+      "id": "b5c832c6-c0e8-55c6-949b-6be0b34eff1e",
+      "name": "Is a message folder?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        180,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "82a4d4ef-bb1c-53d8-af7f-6a5440c9fb45",
+              "leftValue": "={{ $json.path.replace(/\\/+$/, '') !== '/inbox-drop/incoming' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "da81f523-b7be-5c1f-bde3-689223ceeb1c",
+      "name": "Watcher started",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        400,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "35d0d539-8e6a-5ede-b440-0e6bcf70e084",
+      "name": "Claim message (log sender)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/emails/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ folder: $json.path.split('/').filter(Boolean).pop() }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "331c231f-4e51-5e83-aab8-851e77dce6ba",
+      "name": "Split invoice attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        -80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// One item per PDF/PNG/JPG attachment; the app already logged the others as ignored.\nconst m = $input.first().json;\nreturn m.attachments.filter((a) => a.accepted).map((a) => ({ json: {\n  messageId: m.messageId, from: m.from, subject: m.subject, folder: m.folder,\n  filename: a.filename, path: a.path,\n} }));"
+      }
+    },
+    {
+      "id": "69c5fd5a-ddcd-5dbc-92d7-663851e371d5",
+      "name": "Already claimed",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        640,
+        120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ffc50c68-aa2a-5cc9-bead-1a5c0da2aceb",
+      "name": "Read attachment",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        860,
+        -80
+      ],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{ $json.path }}",
+        "options": {
+          "dataPropertyName": "file"
+        }
+      }
+    },
+    {
+      "id": "58f2e12d-bd45-5437-9b11-673b8d6a2ccf",
+      "name": "Store document (hash check)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1080,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            },
+            {
+              "name": "filename",
+              "value": "={{ $('Split invoice attachments').item.json.filename }}"
+            },
+            {
+              "name": "source",
+              "value": "EMAIL"
+            },
+            {
+              "name": "senderEmail",
+              "value": "={{ $('Split invoice attachments').item.json.from }}"
+            },
+            {
+              "name": "messageId",
+              "value": "={{ $('Split invoice attachments').item.json.messageId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "54861b9f-e9b4-57eb-8020-b2b68e6e7fa5",
+      "name": "New file?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        -160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "feb07a7c-403c-58a3-b00e-2c34d4220d3d",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "2b365c60-d3e0-5dc5-9121-232940a5fc67",
+      "name": "Process (10)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1520,
+        -240
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "ipProcessDoc0010",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "e239161a-1216-5bc5-853b-abf13ac185b0",
+      "name": "Duplicate: logged",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        -80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "89d28ca6-946f-5d2c-be79-92038c9f9126",
+      "name": "Rejected: logged",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        60
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "9b7d67cf-749f-53d9-8d99-62ab17d1ac9a",
+      "name": "Mark e-mail processed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        -160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/emails/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ folder: $('Split invoice attachments').first().json.folder }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "New e-mail in mailbox folder": {
+      "main": [
+        [
+          {
+            "node": "Is a message folder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is a message folder?": {
+      "main": [
+        [
+          {
+            "node": "Claim message (log sender)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Watcher started",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim message (log sender)": {
+      "main": [
+        [
+          {
+            "node": "Split invoice attachments",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already claimed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split invoice attachments": {
+      "main": [
+        [
+          {
+            "node": "Read attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read attachment": {
+      "main": [
+        [
+          {
+            "node": "Store document (hash check)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store document (hash check)": {
+      "main": [
+        [
+          {
+            "node": "New file?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected: logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New file?": {
+      "main": [
+        [
+          {
+            "node": "Process (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Duplicate: logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process (10)": {
+      "main": [
+        [
+          {
+            "node": "Mark e-mail processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate: logged": {
+      "main": [
+        [
+          {
+            "node": "Mark e-mail processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rejected: logged": {
+      "main": [
+        [
+          {
+            "node": "Mark e-mail processed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

@@ -1,13 +1,9 @@
-import { rename, mkdir } from 'node:fs/promises';
-import path from 'node:path';
-
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
-import { config } from '../../config.js';
 import { db } from '../../db/client.js';
-import { emailMessages, invoices } from '../../db/schema.js';
+import { documents, invoices } from '../../db/schema.js';
 import { runExport } from '../../server/exports.js';
 import {
   createDocument,
@@ -17,10 +13,12 @@ import {
   markExportFailed,
   recordExtraction,
 } from '../../server/invoices.js';
+import { claim, finish, folderName, messageSchema, register } from '../../server/mailbox.js';
 import { composeAndSend } from '../../server/notifications.js';
+import { storage } from '../../server/storage.js';
 import { extractionSchema } from '../../server/types.js';
 import { requireInternal } from '../auth.js';
-import { badRequest, body, HttpError, uuidParam, validate } from '../http.js';
+import { badRequest, body, HttpError, notFound, uuidParam, validate } from '../http.js';
 import { readUpload } from '../upload.js';
 
 /** Endpoints n8n calls (shared secret in `x-internal-secret`). */
@@ -118,54 +116,31 @@ internalRoutes.post('/notifications/:kind', async (c) => {
   return c.json(await composeAndSend(kind, payload));
 });
 
-const attachmentLog = z.object({
-  filename: z.string(),
-  outcome: z.string(),
-  documentId: z.string().uuid().nullish(),
-  invoiceId: z.string().uuid().nullish(),
+/** Folder watcher (workflow 02): claim a new mailbox folder; returns the message + files. */
+internalRoutes.post('/emails/claim', async (c) => {
+  const { folder } = await body(c, z.object({ folder: folderName }));
+  return c.json(await claim(folder));
 });
 
-/** Logs an e-mail and moves its mock-mailbox folder to processed/. */
-internalRoutes.post('/emails', async (c) => {
-  const input = await body(
-    c,
-    z.object({
-      messageId: z.string().min(1).max(300),
-      from: z.string().min(1).max(300),
-      subject: z.string().max(500).default(''),
-      attachments: z.array(attachmentLog).default([]),
-      folder: z
-        .string()
-        .regex(/^[A-Za-z0-9._-]+$/)
-        .nullish(),
-    }),
-  );
-  await db()
-    .insert(emailMessages)
-    .values({
-      messageId: input.messageId,
-      fromAddress: input.from,
-      subject: input.subject,
-      attachments: input.attachments.map((a) => ({
-        filename: a.filename,
-        outcome: a.outcome,
-        documentId: a.documentId ?? undefined,
-        invoiceId: a.invoiceId ?? undefined,
-      })),
-    })
-    .onConflictDoUpdate({
-      target: emailMessages.messageId,
-      set: { attachments: input.attachments as never },
-    });
-  if (input.folder) {
-    const root = path.resolve(config().INBOX_DROP_DIR);
-    await mkdir(path.join(root, 'processed'), { recursive: true });
-    await rename(
-      path.join(root, 'incoming', input.folder),
-      path.join(root, 'processed', input.folder),
-    ).catch(
-      () => undefined, // already moved (a re-run) or a real IMAP message without a folder
-    );
-  }
-  return c.json({ ok: true });
+/** IMAP (workflow 02b): log a real e-mail before its attachments are stored. */
+internalRoutes.post('/emails/register', async (c) =>
+  c.json(await register(await body(c, messageSchema))),
+);
+
+/** Moves a claimed mailbox folder to processed/ once its attachments are stored. */
+internalRoutes.post('/emails/finish', async (c) => {
+  const { folder } = await body(c, z.object({ folder: folderName }));
+  return c.json(await finish(folder));
+});
+
+/** The stored file, for the processing sub-workflow (it only receives ids). */
+internalRoutes.get('/documents/:id/file', async (c) => {
+  const id = validate(uuidParam, c.req.param('id'));
+  const [doc] = await db().select().from(documents).where(eq(documents.id, id));
+  if (!doc) throw notFound('Document');
+  const data = await storage().get(doc.storagePath);
+  return c.body(new Uint8Array(data), 200, {
+    'content-type': doc.mime,
+    'content-disposition': `attachment; filename="${doc.filename.replace(/[^\w.\- ]/g, '_')}"`,
+  });
 });

@@ -7,7 +7,6 @@ import { logger } from '../lib/logger.js';
 export const WEBHOOKS = {
   upload: 'intake-upload',
   exportApproved: 'export-approved',
-  anomaly: 'notify-anomaly',
 } as const;
 
 export class N8nUnavailable extends Error {}

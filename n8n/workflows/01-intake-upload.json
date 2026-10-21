@@ -1,0 +1,263 @@
+{
+  "id": "ipIntakeUpload01",
+  "name": "01 Intake: upload",
+  "active": true,
+  "nodes": [
+    {
+      "id": "922d97ce-efe5-5db5-b6f6-d595b9a4f559",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -260
+      ],
+      "parameters": {
+        "content": "## Upload intake\nThe web app posts each uploaded file here (shared-secret header).\nThe file is stored through the app (sha256: an identical file is rejected with a link to the original), the app gets its answer at once, and processing continues in **10 Process document**.",
+        "width": 520,
+        "height": 200,
+        "color": 7
+      }
+    },
+    {
+      "id": "01c3dbd0-1a5d-5f4e-8961-1cedd3df2e7b",
+      "name": "Upload webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "intake-upload",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "webhookId": "71b15409-e08f-51d4-8023-fedb08ea1b95"
+    },
+    {
+      "id": "497c4118-8877-5bf8-9d0a-08537331bdf6",
+      "name": "Store document (hash check)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            },
+            {
+              "name": "filename",
+              "value": "={{ $json.body.filename || $binary.file.fileName }}"
+            },
+            {
+              "name": "source",
+              "value": "UPLOAD"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c1dad628-6c2b-5d3e-a925-05534fd65fb1",
+      "name": "Answer: stored / duplicate",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "bf062407-c6f0-5d02-b71d-bd47da7c18c7",
+      "name": "Answer: rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        500,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ message: $json.error?.message ?? 'File rejected' }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "id": "c6ab830c-dfd5-5cd8-9601-7e62f02b49e1",
+      "name": "New file?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        740,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fcfed513-7af7-5f0b-84a4-e77452f07ce0",
+              "leftValue": "={{ $('Store document (hash check)').item.json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "01cb4468-ea44-580b-ab7e-ade018a5b673",
+      "name": "Process (10)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        980,
+        -180
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "ipProcessDoc0010",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "0127abc3-85c0-5eb3-816b-f6dd58e2a091",
+      "name": "Duplicate: nothing to do",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        980,
+        -20
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Upload webhook": {
+      "main": [
+        [
+          {
+            "node": "Store document (hash check)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store document (hash check)": {
+      "main": [
+        [
+          {
+            "node": "Answer: stored / duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer: rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer: stored / duplicate": {
+      "main": [
+        [
+          {
+            "node": "New file?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New file?": {
+      "main": [
+        [
+          {
+            "node": "Process (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Duplicate: nothing to do",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

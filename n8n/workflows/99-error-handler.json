@@ -1,0 +1,84 @@
+{
+  "id": "ipErrorHandler99",
+  "name": "99 Error handler",
+  "active": true,
+  "nodes": [
+    {
+      "id": "dd07b882-c0c7-50d0-a914-ae9e770ad8e1",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -220
+      ],
+      "parameters": {
+        "content": "## Error workflow\nAttached to every other workflow (Settings → Error workflow). Logs the failure in the app and sends a notification.",
+        "width": 440,
+        "height": 160,
+        "color": 7
+      }
+    },
+    {
+      "id": "a27e99f5-8cd3-5a15-9d61-751b935573f7",
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7faa4767-6e80-5ebb-bd68-d8f8e8e03f6e",
+      "name": "Report failure to the app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/notifications/workflow_error",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: $json.workflow?.name, node: $json.execution?.lastNodeExecuted, message: $json.execution?.error?.message ?? 'unknown error', executionId: $json.execution?.id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Report failure to the app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

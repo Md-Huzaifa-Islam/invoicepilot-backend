@@ -1,0 +1,244 @@
+{
+  "id": "ipNotify00000004",
+  "name": "04 Notifications",
+  "active": true,
+  "nodes": [
+    {
+      "id": "88a19786-e73b-54f5-904f-bb3775736499",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -320
+      ],
+      "parameters": {
+        "content": "## Notifications\nThe app composes and delivers (dev inbox by default; Slack or e-mail when configured). This workflow decides **when**:\n- anomaly found (from **10**, or the webhook)\n- every hour: invoices due within 3 days and not exported\n- every day 08:00: digest",
+        "width": 520,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "c8517bbb-204a-5d53-9e16-43210e665766",
+      "name": "Anomaly webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        -60
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "notify-anomaly",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {},
+        "responseCode": 202
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "webhookId": "5e949063-826e-571c-88eb-2d640677791b"
+    },
+    {
+      "id": "f1a1ee3a-09f7-5b2a-9490-2d75b2a4571c",
+      "name": "Anomaly (from 10)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "6d487801-2cc0-5834-8a0e-a031a764fb87",
+      "name": "Send anomaly alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/notifications/anomaly",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ invoiceId: $json.body?.invoiceId ?? $json.invoiceId }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "5dacfe4f-d742-5424-a8ea-cc2cea918de4",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        280
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d029b1a6-99d0-5361-b77b-f2ae8a8cecba",
+      "name": "Send due-soon reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        280
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/notifications/due_soon",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "9e227963-4041-58f7-953a-31a7b78b3fb9",
+      "name": "Every day 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c6bf2b6d-efb1-5a6e-afe8-1999778dd8f9",
+      "name": "Send daily digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/notifications/digest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Anomaly webhook": {
+      "main": [
+        [
+          {
+            "node": "Send anomaly alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anomaly (from 10)": {
+      "main": [
+        [
+          {
+            "node": "Send anomaly alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Send due-soon reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every day 08:00": {
+      "main": [
+        [
+          {
+            "node": "Send daily digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

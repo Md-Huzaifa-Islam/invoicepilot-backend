@@ -43,8 +43,7 @@ emailSimulatorRoutes.get('/pending', async (c) => {
 
 /**
  * "Sends" an e-mail into the mock mailbox: a folder in inbox-drop/incoming with the attachments
- * and message.json, which n8n's folder watcher (workflow 02) picks up. message.json is written
- * last, under a temporary name then renamed, so the watcher never sees a half-written message.
+ * and message.json, which n8n's folder watcher (workflow 02) picks up.
  */
 emailSimulatorRoutes.post('/send', async (c) => {
   const form = await c.req.parseBody({ all: true });
@@ -68,7 +67,9 @@ emailSimulatorRoutes.post('/send', async (c) => {
     .toISOString()
     .replace(/[-:.TZ]/g, '')
     .slice(0, 14)}-${randomUUID().slice(0, 8)}`;
-  const dir = path.join(root(), 'incoming', folder);
+  // Written in .staging/ and renamed into incoming/ in one step: the watcher sees one new
+  // folder, complete with message.json.
+  const dir = path.join(root(), '.staging', folder);
   await mkdir(dir, { recursive: true });
   const attachments: { filename: string; contentType: string; file: string }[] = [];
   for (const name of pending) {
@@ -101,7 +102,8 @@ emailSimulatorRoutes.post('/send', async (c) => {
     folder,
     attachments,
   };
-  await writeFile(path.join(dir, '.message.json.tmp'), JSON.stringify(message, null, 2));
-  await rename(path.join(dir, '.message.json.tmp'), path.join(dir, 'message.json'));
+  await writeFile(path.join(dir, 'message.json'), JSON.stringify(message, null, 2));
+  await mkdir(path.join(root(), 'incoming'), { recursive: true });
+  await rename(dir, path.join(root(), 'incoming', folder));
   return c.json({ messageId, folder, attachments: attachments.map((a) => a.filename) }, 201);
 });

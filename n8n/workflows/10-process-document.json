@@ -1,0 +1,491 @@
+{
+  "id": "ipProcessDoc0010",
+  "name": "10 Process document (shared sub-flow)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "6869d04a-a306-537c-9b51-8c99adef072c",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## Process one stored document\nCalled by **01 Intake: upload** and **02 Intake: e-mail** with `{documentId, invoiceId}`.\n\n1. Download the stored file from the app\n2. **Extractor** `/extract` (OCR + field extraction, per-field confidence)\n3. App validates + routes (math, duplicates, fraud rules)\n4. Branch: anomalies → **04 Notifications**; APPROVED → **03 Export**; otherwise wait for a human",
+        "width": 520,
+        "height": 240,
+        "color": 7
+      }
+    },
+    {
+      "id": "befec5ee-8311-518f-bdfb-ff6d09a915de",
+      "name": "When called by intake",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "49ee4489-0d49-57ef-b898-e4ec8a8f9a81",
+      "name": "Download stored file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/documents/{{ $json.documentId }}/file",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "file"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "e2196be7-64fa-5d62-95cf-475bde45011c",
+      "name": "Extract fields (OCR + AI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EXTRACTOR_BASE_URL }}/extract",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "4ba37f30-a03b-5359-a02e-f73f38dc4e7e",
+      "name": "Validate & route in app",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/invoices",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ documentId: $('When called by intake').item.json.documentId, extraction: $json }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "c10f8709-21ca-500c-a7d7-edb284b1d615",
+      "name": "Mark extraction failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/invoices/{{ $('When called by intake').item.json.invoiceId }}/events",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: 'extracted', status: 'failed', detail: { error: $json.error?.message ?? 'extractor error' } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "9f87c1d3-73af-5f90-97a2-153aea38841e",
+      "name": "Stop: extraction failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        920,
+        160
+      ],
+      "parameters": {
+        "errorMessage": "=Extraction failed for invoice {{ $('When called by intake').item.json.invoiceId }}"
+      }
+    },
+    {
+      "id": "41b15d60-2fb2-58f8-844a-05d3de426424",
+      "name": "Anomalies?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        -260
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f8fc76eb-f79d-5cd8-9df8-b1a7ddc99edb",
+              "leftValue": "={{ $json.anomalies.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "0abe0268-6908-599d-ad4e-0fa7ec9add46",
+      "name": "Alert (04 Notifications)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        -280
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "ipNotify00000004",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "acdcd21a-9c52-547d-9314-ba84cf7de07f",
+      "name": "No anomaly",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        -120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4c248472-3542-5aae-a500-d0db36ef4e6b",
+      "name": "Route by status",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        40
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "27204351-9802-5e8e-b784-e1c2cc9bb62a",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "APPROVED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "APPROVED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "27204351-9802-5e8e-b784-e1c2cc9bb62a",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "NEEDS_REVIEW",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NEEDS_REVIEW"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "27204351-9802-5e8e-b784-e1c2cc9bb62a",
+                    "leftValue": "={{ $json.status }}",
+                    "rightValue": "PENDING_ADMIN",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PENDING_ADMIN"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1e254cc5-38ad-58a2-a19a-89927cf28f97",
+      "name": "Export (03)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        -20
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "ipExport00000003",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "8991e9d8-b659-5608-8a7d-a9b0b8a9dddb",
+      "name": "Held for human review",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        120
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4a82ec7a-efc2-5081-be14-6539d24e2116",
+      "name": "Waiting for finance admin",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        260
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "When called by intake": {
+      "main": [
+        [
+          {
+            "node": "Download stored file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download stored file": {
+      "main": [
+        [
+          {
+            "node": "Extract fields (OCR + AI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract fields (OCR + AI)": {
+      "main": [
+        [
+          {
+            "node": "Validate & route in app",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark extraction failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark extraction failed": {
+      "main": [
+        [
+          {
+            "node": "Stop: extraction failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & route in app": {
+      "main": [
+        [
+          {
+            "node": "Anomalies?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Route by status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anomalies?": {
+      "main": [
+        [
+          {
+            "node": "Alert (04 Notifications)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No anomaly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by status": {
+      "main": [
+        [
+          {
+            "node": "Export (03)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Held for human review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Waiting for finance admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

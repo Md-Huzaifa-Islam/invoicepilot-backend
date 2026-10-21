@@ -5,9 +5,9 @@ seed and compose stack. Companion repo: `invoicepilot-frontend`.
 Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blocked.
 
 ### Phase 1 — Compose, n8n init import, skeletons, CI
-- [ ] Compose: postgres, n8n, n8n-init (import + publish), n8n-setup (owner + API key), extractor, api
+- [x] Compose: postgres, n8n, n8n-init (import + publish), n8n-setup (owner + API key), extractor, api
 - [x] API (Hono, health/ready, migrations at startup), Dockerfile
-- [ ] CI (python + node + docker boot)
+- [x] CI (python with Tesseract + API with Postgres + full stack, seed and e2e)
 
 ### Phase 2 — Seed invoice generator
 - [x] 8 vendors × 3 layouts, 40 invoices with ground truth, deterministic
@@ -27,10 +27,13 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] Routing: auto-approve vs NEEDS_REVIEW with reasons; approval chain
 
 ### Phase 5 — n8n workflows 01, 02, 99 + e2e
+- [x] 01 upload, 02 mailbox folder watcher, 02b IMAP (inactive), 10 shared processing sub-flow, 99 error handler
+- [x] e2e: workflow JSON schema check + upload webhook → NEEDS_REVIEW (+ duplicate, e-mail, export paths)
+- [x] `make seed`: 30 invoices replayed through the real pipeline, 10 left in pending
 ### Phase 6 — Review API (edits → corrections, live re-validation, approve/reject/duplicate)
 - [x] API done and tested (UI in the frontend repo)
 ### Phase 7 — Export workflow 03 (CSV default, Sheets optional), retries + notification
 - [x] API side: ExportProvider (CSV, Google Sheets, Xero stub), idempotent run, attempt log, failure → FAILED + notification, retry
-- [ ] Workflow 03
+- [x] Workflow 03 (retries ×3, FAILED + notification; verified with a simulated outage)
 ### Phase 8 — Notifications 04, dashboard, workflows API, vendors, settings
 ### Phase 9 — Email simulator, docs, final verification

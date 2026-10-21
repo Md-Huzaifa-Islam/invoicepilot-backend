@@ -1,0 +1,324 @@
+{
+  "id": "ipIntakeImap0002",
+  "name": "02b Intake: e-mail (IMAP)",
+  "active": false,
+  "nodes": [
+    {
+      "id": "8335287e-7c66-5e06-a2eb-43c0b117d533",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -280
+      ],
+      "parameters": {
+        "content": "## Real mailbox (IMAP)\nInactive by default. To use it: create an **IMAP** credential in n8n (Credentials → New → IMAP), select it in the trigger, and activate this workflow.\n\nSame path as 02: log the e-mail, store PDF/PNG/JPG attachments, process each through **10**.",
+        "width": 520,
+        "height": 220,
+        "color": 7
+      }
+    },
+    {
+      "id": "5f7b5cb9-6abd-54ee-ba36-bfe69ebe9c96",
+      "name": "New e-mail (IMAP)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "downloadAttachments": true,
+        "format": "resolved",
+        "dataPropertyAttachmentsPrefixName": "attachment_",
+        "options": {}
+      }
+    },
+    {
+      "id": "0410a2d3-9aba-5f4a-ac60-3aa1f0869f8e",
+      "name": "Describe message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Normalise the IMAP item: sender, subject, message id and the list of attachments.\nconst from = ($json.from?.value?.[0]?.address) ?? String($json.from ?? 'unknown');\nconst messageId = $json.messageId ?? `${$json.date}-${from}`;\nconst attachments = Object.values($binary ?? {}).map((b) => ({ filename: b.fileName, contentType: b.mimeType }));\nreturn { json: { messageId, from, subject: $json.subject ?? '', receivedAt: $json.date, attachments }, binary: $binary };"
+      }
+    },
+    {
+      "id": "4e751e08-8f84-50e9-b814-211d65475fc6",
+      "name": "Log e-mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/emails/register",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messageId: $json.messageId, from: $json.from, subject: $json.subject, receivedAt: $json.receivedAt, attachments: $json.attachments }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "95181689-f462-57a6-8014-bedc48b66ff7",
+      "name": "Split invoice attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// One item per PDF/PNG/JPG attachment, binary re-keyed to `file`.\nconst out = [];\nfor (const item of $('Describe message').all()) {\n  for (const bin of Object.values(item.binary ?? {})) {\n    if (!/\\.(pdf|png|jpe?g)$/i.test(bin.fileName ?? '')) continue;\n    out.push({ json: { messageId: item.json.messageId, from: item.json.from, filename: bin.fileName }, binary: { file: bin } });\n  }\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "70272920-050f-5fbf-b098-bea184a0ca1a",
+      "name": "Store document (hash check)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/documents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "file"
+            },
+            {
+              "name": "filename",
+              "value": "={{ $json.filename }}"
+            },
+            {
+              "name": "source",
+              "value": "EMAIL"
+            },
+            {
+              "name": "senderEmail",
+              "value": "={{ $json.from }}"
+            },
+            {
+              "name": "messageId",
+              "value": "={{ $json.messageId }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "0504e9bc-4bda-5c7c-9dee-4ae5d3336a3e",
+      "name": "New file?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "6552e323-8e86-5dc5-8327-3d4fd55918a8",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f65468c9-48ff-5f52-bb07-7af0b98eefbf",
+      "name": "Process (10)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        -160
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "ipProcessDoc0010",
+          "mode": "id"
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "14e52ec6-6ddd-58b2-880e-b489f0963ed9",
+      "name": "Duplicate: logged",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3843ca68-4991-5f8e-b8dd-29d8522b285b",
+      "name": "Rejected: logged",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        120
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "New e-mail (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Describe message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe message": {
+      "main": [
+        [
+          {
+            "node": "Log e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log e-mail": {
+      "main": [
+        [
+          {
+            "node": "Split invoice attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split invoice attachments": {
+      "main": [
+        [
+          {
+            "node": "Store document (hash check)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store document (hash check)": {
+      "main": [
+        [
+          {
+            "node": "New file?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected: logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New file?": {
+      "main": [
+        [
+          {
+            "node": "Process (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Duplicate: logged",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

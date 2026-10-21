@@ -1,0 +1,238 @@
+{
+  "id": "ipExport00000003",
+  "name": "03 Export approved invoice",
+  "active": true,
+  "nodes": [
+    {
+      "id": "317bacee-7a1d-5dff-9c38-66e1c4910362",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## Export\nStarted by **10** for auto-approved invoices, or by the app's webhook when a person approves one.\n\nThe app writes the row to the configured target (CSV in `/exports` by default, or Google Sheets). **3 attempts**, then the invoice is marked FAILED and a notification goes out; *Retry export* in the app starts this again.",
+        "width": 560,
+        "height": 240,
+        "color": 7
+      }
+    },
+    {
+      "id": "857cc5d0-d90c-568a-8458-9a61c1916b00",
+      "name": "Approved (from the app)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        -80
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "export-approved",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {},
+        "responseCode": 202
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "webhookId": "018374b6-27c1-54e4-add2-497ea28397c3"
+    },
+    {
+      "id": "9e6f557e-93d9-50f8-ac83-4393e1ca21e1",
+      "name": "Approved (from 10)",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "4a509606-aef5-5715-9867-d1a494363e59",
+      "name": "Invoice id",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4e4b9ca0-0c4c-54fd-a7e2-18149bb8d861",
+              "name": "invoiceId",
+              "value": "={{ $json.body?.invoiceId ?? $json.invoiceId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "74ddae96-8a6a-5a6b-9a0b-59ec0f421db0",
+      "name": "Export row (CSV / Sheets)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/invoices/{{ $json.invoiceId }}/export",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ executionId: $execution.id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "eaf3cf82-f0b2-5de0-baa2-0cf0a5e5ce13",
+      "name": "Mark EXPORTED",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        -80
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/invoices/{{ $('Invoice id').item.json.invoiceId }}/exported",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ref: $json.ref, executionId: $execution.id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    },
+    {
+      "id": "39a5e47a-1d72-53d5-a0ce-3019e2e2ed13",
+      "name": "Mark FAILED + notify",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_BASE_URL }}/api/internal/invoices/{{ $('Invoice id').item.json.invoiceId }}/export-failed",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ error: $json.error?.message ?? 'export failed', executionId: $execution.id }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "ipInternalSecret",
+          "name": "InvoicePilot internal secret"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Approved (from the app)": {
+      "main": [
+        [
+          {
+            "node": "Invoice id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved (from 10)": {
+      "main": [
+        [
+          {
+            "node": "Invoice id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice id": {
+      "main": [
+        [
+          {
+            "node": "Export row (CSV / Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Export row (CSV / Sheets)": {
+      "main": [
+        [
+          {
+            "node": "Mark EXPORTED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark FAILED + notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "ipErrorHandler99",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

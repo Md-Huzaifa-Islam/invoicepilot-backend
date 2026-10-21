@@ -61,6 +61,7 @@ services:
     volumes:
       - ./n8n/init.sh:/init/init.sh:ro
       - ./n8n/workflows:/init/workflows:ro
+      - n8ndata:/home/node/.n8n
     depends_on:
       postgres: { condition: service_healthy }
 
@@ -91,6 +92,8 @@ services:
   # Creates the n8n owner account and a public-API key for the app's /workflows page.
   n8n-setup:
     image: n8nio/n8n:2.44.4
+    # Root only to write the key into the fresh named volume; it makes HTTP calls and nothing else.
+    user: '0'
     entrypoint: ['node', '/setup/setup.mjs']
     environment:
       N8N_URL: http://n8n:5678
@@ -133,6 +136,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       extractor: { condition: service_healthy }
+      # n8n is up and its API key exists (the /workflows page needs it).
+      n8n-setup: { condition: service_completed_successfully }
     networks:
       default:
         aliases: [api]

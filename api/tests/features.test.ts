@@ -299,24 +299,76 @@ describe('email simulator', () => {
       ],
     });
 
-    // n8n logs the e-mail when done; the folder moves to processed/.
-    const logged = await call('POST', '/api/internal/emails', {
+    // Workflow 02: claim the folder (atomic), store accepted attachments, finish.
+    const claimed = await call('POST', '/api/internal/emails/claim', {
       internal: true,
-      json: {
-        messageId: msg.messageId,
-        from: msg.from,
-        subject: msg.subject,
-        folder: msg.folder,
-        attachments: [
-          { filename: 'bp-BPC-2026-0223.pdf', outcome: 'processed' },
-          { filename: 'notes.txt', outcome: 'ignored (not a PDF or image)' },
-        ],
-      },
+      json: { folder: sent.body.folder },
     });
-    expect(logged.status).toBe(200);
+    expect(claimed.status).toBe(200);
+    expect(claimed.body.attachments).toEqual([
+      {
+        filename: 'bp-BPC-2026-0223.pdf',
+        contentType: 'application/pdf',
+        path: `/inbox-drop/processing/${sent.body.folder}/bp-BPC-2026-0223.pdf`,
+        accepted: true,
+      },
+      {
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+        path: `/inbox-drop/processing/${sent.body.folder}/notes.txt`,
+        accepted: false,
+      },
+    ]);
+    const twice = await call('POST', '/api/internal/emails/claim', {
+      internal: true,
+      json: { folder: sent.body.folder },
+    });
+    expect(twice.status).toBe(409);
+
+    const form2 = new FormData();
+    form2.append(
+      'file',
+      new File(['%PDF-1.4 bp'], 'bp-BPC-2026-0223.pdf', { type: 'application/pdf' }),
+    );
+    form2.append('source', 'EMAIL');
+    form2.append('senderEmail', msg.from);
+    form2.append('messageId', msg.messageId);
+    form2.append('filename', 'bp-BPC-2026-0223.pdf');
+    const doc = await call('POST', '/api/internal/documents', { form: form2, internal: true });
+    expect(doc.status).toBe(201);
+    await call('POST', '/api/internal/emails/finish', {
+      internal: true,
+      json: { folder: sent.body.folder },
+    });
     expect(await readdir(path.join(root(), 'processed'))).toEqual([sent.body.folder]);
+
     const log = await call('GET', '/api/emails', { token: tokens.clerk });
-    expect(log.body[0].attachments[1].outcome).toContain('ignored');
+    expect(log.body[0]).toMatchObject({
+      fromAddress: 'accounts@bluepeak.example',
+      subject: 'Invoice BPC-2026-0223',
+    });
+    expect(log.body[0].attachments).toEqual([
+      {
+        filename: 'bp-BPC-2026-0223.pdf',
+        outcome: `received → invoice ${doc.body.invoiceId}`,
+        documentId: doc.body.documentId,
+        invoiceId: doc.body.invoiceId,
+      },
+      { filename: 'notes.txt', outcome: 'ignored (not a PDF or image)' },
+    ]);
+  });
+
+  it('a message with no invoice attachments is logged and finished at once', async () => {
+    const form = new FormData();
+    form.append('from', 'someone@example.com');
+    form.append('files', new File(['hi'], 'hello.docx', { type: 'application/octet-stream' }));
+    const sent = await call('POST', '/api/email-simulator/send', { token: tokens.clerk, form });
+    const claimed = await call('POST', '/api/internal/emails/claim', {
+      internal: true,
+      json: { folder: sent.body.folder },
+    });
+    expect(claimed.body.attachments[0].accepted).toBe(false);
+    expect(await readdir(path.join(root(), 'processed'))).toContain(sent.body.folder);
   });
 
   it('rejects path tricks in pending names', async () => {

@@ -44,6 +44,8 @@ const schema = z.object({
 
   /** Mock mailbox folder written by the email simulator and watched by n8n. */
   INBOX_DROP_DIR: z.string().default('../inbox-drop'),
+  /** The same folder as mounted in the n8n container (paths handed to its file nodes). */
+  N8N_INBOX_DROP_DIR: z.string().default('/inbox-drop'),
   LOGIN_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().default(10),
   /** Enables /api/dev/* and the email simulator (on unless explicitly disabled). */
   DEV_TOOLS: bool.default('true'),
