@@ -1,7 +1,7 @@
 import { and, between, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
 
 import { db } from '../db/client.js';
-import { corrections, invoices, pipelineEvents, reviewActions, vendors } from '../db/schema.js';
+import { corrections, invoices, pipelineEvents, vendors } from '../db/schema.js';
 import { addDays, today } from '../lib/dates.js';
 import { FIELD_LABELS, FIELD_NAMES } from './types.js';
 
@@ -20,10 +20,17 @@ export async function dashboard() {
     .select({ n: sql<number>`count(*)::int` })
     .from(pipelineEvents)
     .where(eq(pipelineEvents.stage, 'validated'));
+  // Straight-through: the first validation routed it to APPROVED (no person involved).
+  // Auto-routed to PENDING_ADMIN still needed a person, so it doesn't count.
   const [auto] = await d
-    .select({ n: sql<number>`count(distinct ${reviewActions.invoiceId})::int` })
-    .from(reviewActions)
-    .where(eq(reviewActions.action, 'AUTO_APPROVE'));
+    .select({ n: sql<number>`count(distinct ${pipelineEvents.invoiceId})::int` })
+    .from(pipelineEvents)
+    .where(
+      and(
+        eq(pipelineEvents.stage, 'validated'),
+        sql`${pipelineEvents.detail}->>'status' = 'APPROVED'`,
+      ),
+    );
 
   // Processing time: received → exported or rejected.
   const [timing] = await d
@@ -48,7 +55,7 @@ export async function dashboard() {
     .where(
       and(
         eq(invoices.status, 'EXPORTED'),
-        sql`exists (select 1 from review_actions ra where ra.invoice_id = ${invoices.id} and ra.action = 'AUTO_APPROVE')`,
+        sql`exists (select 1 from pipeline_events e where e.invoice_id = ${invoices.id} and e.stage = 'validated' and e.detail->>'status' = 'APPROVED')`,
       ),
     );
 
@@ -162,7 +169,7 @@ export async function dashboard() {
   }>(sql`
     select to_char(d, 'YYYY-MM-DD') as day,
       (select count(*)::int from invoices i where i.created_at::date = d) as received,
-      (select count(*)::int from review_actions ra where ra.action = 'AUTO_APPROVE' and ra.created_at::date = d) as auto,
+      (select count(*)::int from pipeline_events e where e.stage = 'validated' and e.detail->>'status' = 'APPROVED' and e.created_at::date = d) as auto,
       (select count(*)::int from review_actions ra where ra.action in ('APPROVE','ADMIN_APPROVE','REJECT','DUPLICATE') and ra.created_at::date = d) as reviewed
     from generate_series(${since}::date, ${from}::date, interval '1 day') d
     order by d`);

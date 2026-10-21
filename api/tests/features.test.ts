@@ -191,6 +191,19 @@ describe('dashboard', () => {
   });
 });
 
+describe('dashboard straight-through definition', () => {
+  it('an invoice auto-routed to the finance admin is not counted as auto-approved', async () => {
+    await seedVendor({ avgTotal: '9000.00' });
+    const big = await intake(
+      { subtotal: '6000.00', tax: '0.00', total: '6000.00' },
+      { lines: [['Servers', '1', '6000.00', '6000.00']] },
+    );
+    expect(big.status).toBe('PENDING_ADMIN');
+    const d = (await call('GET', '/api/dashboard', { token: tokens.clerk })).body;
+    expect(d.autoApproval).toEqual({ auto: 0, routed: 1, rate: 0 });
+  });
+});
+
 describe('vendors', () => {
   it('admins manage the master; bank details are write-only', async () => {
     const created = await call('POST', '/api/vendors', {
@@ -369,6 +382,31 @@ describe('email simulator', () => {
     });
     expect(claimed.body.attachments[0].accepted).toBe(false);
     expect(await readdir(path.join(root(), 'processed'))).toContain(sent.body.folder);
+  });
+
+  it('attachments stored concurrently all get their outcome (n8n sends them in parallel)', async () => {
+    const names = Array.from({ length: 8 }, (_, i) => `inv-${i}.pdf`);
+    await call('POST', '/api/internal/emails/register', {
+      internal: true,
+      json: {
+        messageId: '<parallel@test>',
+        from: 'a@b.example',
+        attachments: names.map((filename) => ({ filename })),
+      },
+    });
+    await Promise.all(
+      names.map((name) => {
+        const form = new FormData();
+        form.append('file', new File([`%PDF-1.4 ${name}`], name, { type: 'application/pdf' }));
+        form.append('source', 'EMAIL');
+        form.append('messageId', '<parallel@test>');
+        form.append('filename', name);
+        return call('POST', '/api/internal/documents', { form, internal: true });
+      }),
+    );
+    const log = await call('GET', '/api/emails', { token: tokens.clerk });
+    const outcomes = log.body[0].attachments.map((a: { outcome: string }) => a.outcome);
+    expect(outcomes.filter((o: string) => o.startsWith('received'))).toHaveLength(8);
   });
 
   it('rejects path tricks in pending names', async () => {

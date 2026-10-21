@@ -107,7 +107,6 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
   if (existing) {
     if (input.messageId) {
       await recordAttachment(
-        db(),
         input.messageId,
         input.filename,
         `duplicate file of invoice ${existing.invoiceId}`,
@@ -148,12 +147,12 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
         .returning({ id: invoices.id });
       if (input.messageId)
         await recordAttachment(
-          tx,
           input.messageId,
           input.filename,
           `received → invoice ${inv!.id}`,
           id,
           inv!.id,
+          tx,
         );
       await event(tx, inv!.id, id, 'received', 'ok', {
         source: input.source,
@@ -171,23 +170,34 @@ export async function createDocument(input: NewDocument): Promise<IntakeResult> 
   }
 }
 
-/** Updates the outcome of one attachment in the e-mail intake log. */
+/**
+ * Updates the outcome of one attachment in the e-mail intake log. n8n stores a message's
+ * attachments concurrently, so the row is locked for the read-modify-write.
+ */
 async function recordAttachment(
-  tx: DbOrTx,
   messageId: string,
   filename: string,
   outcome: string,
   documentId: string | null,
   invoiceId: string | null,
+  outer?: DbOrTx,
 ): Promise<void> {
-  const [msg] = await tx.select().from(emailMessages).where(eq(emailMessages.messageId, messageId));
-  if (!msg) return;
-  const attachments = msg.attachments.map((a) =>
-    a.filename === filename
-      ? { ...a, outcome, documentId: documentId ?? undefined, invoiceId: invoiceId ?? undefined }
-      : a,
-  );
-  await tx.update(emailMessages).set({ attachments }).where(eq(emailMessages.id, msg.id));
+  const run = async (tx: DbOrTx) => {
+    const [msg] = await tx
+      .select()
+      .from(emailMessages)
+      .where(eq(emailMessages.messageId, messageId))
+      .for('update');
+    if (!msg) return;
+    const attachments = msg.attachments.map((a) =>
+      a.filename === filename
+        ? { ...a, outcome, documentId: documentId ?? undefined, invoiceId: invoiceId ?? undefined }
+        : a,
+    );
+    await tx.update(emailMessages).set({ attachments }).where(eq(emailMessages.id, msg.id));
+  };
+  if (outer) await run(outer);
+  else await db().transaction(run);
 }
 
 async function findBySha(sha256: string): Promise<IntakeResult | null> {
