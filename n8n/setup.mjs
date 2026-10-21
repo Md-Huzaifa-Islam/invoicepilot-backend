@@ -21,10 +21,25 @@ async function rest(path, { method = 'GET', body, cookie } = {}) {
   return { res, json, text };
 }
 
-async function keyWorks(key) {
-  const res = await fetch(`${base}/api/v1/workflows?limit=1`, { headers: { 'X-N8N-API-KEY': key } });
-  return res.ok;
+// /healthz answers before the REST API is mounted; wait until it really serves requests.
+async function waitReady(timeoutMs = 180_000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const r = await rest('/rest/settings');
+      if (r.res.ok && r.json?.data) return r;
+    } catch {}
+    if (Date.now() > until) throw new Error('n8n REST API did not become ready');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
 }
+
+async function keyWorks(key) {
+  const res = await fetch(`${base}/api/v1/workflows?limit=1`, { headers: { 'X-N8N-API-KEY': key } }).catch(() => null);
+  return Boolean(res?.ok);
+}
+
+const settings = await waitReady();
 
 if (existsSync(keyFile)) {
   const key = readFileSync(keyFile, 'utf8').trim();
@@ -34,7 +49,6 @@ if (existsSync(keyFile)) {
   }
 }
 
-const settings = await rest('/rest/settings');
 if (settings.json?.data?.userManagement?.showSetupOnFirstLoad) {
   const setup = await rest('/rest/owner/setup', {
     method: 'POST',
