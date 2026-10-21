@@ -1,0 +1,157 @@
+name: invoicepilot-backend
+
+# Postgres (app tables + n8n in its own schema), the FastAPI extractor, n8n with a one-shot
+# import container, a one-shot setup container (owner account + API key), and the API.
+# The frontend repo's compose joins the `invoicepilot-net` network.
+
+x-db: &db
+  POSTGRES_USER: ${POSTGRES_USER:-invoicepilot}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-invoicepilot}
+  POSTGRES_DB: ${POSTGRES_DB:-invoicepilot}
+
+x-n8n-env: &n8n-env
+  DB_TYPE: postgresdb
+  DB_POSTGRESDB_HOST: postgres
+  DB_POSTGRESDB_DATABASE: ${POSTGRES_DB:-invoicepilot}
+  DB_POSTGRESDB_USER: ${POSTGRES_USER:-invoicepilot}
+  DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD:-invoicepilot}
+  DB_POSTGRESDB_SCHEMA: n8n
+  N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-dev-only-n8n-encryption-key-change-me}
+  INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-dev-only-internal-secret-change-me}
+  # Read by the workflows ({{ $env.API_BASE_URL }}), so one JSON works on any deployment.
+  API_BASE_URL: ${N8N_API_BASE_URL:-http://api:4060}
+  EXTRACTOR_BASE_URL: ${N8N_EXTRACTOR_BASE_URL:-http://extractor:8000}
+  N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
+  # The mock mailbox folder watcher (Local File Trigger) is off by default in n8n 2.
+  NODES_EXCLUDE: '[]'
+  N8N_RESTRICT_FILE_ACCESS_TO: /inbox-drop
+  GENERIC_TIMEZONE: ${BUSINESS_TIMEZONE:-UTC}
+  TZ: ${BUSINESS_TIMEZONE:-UTC}
+  N8N_DIAGNOSTICS_ENABLED: 'false'
+  N8N_PERSONALIZATION_ENABLED: 'false'
+  N8N_RUNNERS_ENABLED: 'true'
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: *db
+    ports: ['${POSTGRES_PORT:-5450}:5432']
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  extractor:
+    build: { context: ., dockerfile: extractor/Dockerfile, target: runtime }
+    image: invoicepilot-extractor:local
+    restart: unless-stopped
+    env_file: [{ path: .env, required: false }]
+    environment:
+      EXTRACTION_PROVIDER: ${EXTRACTION_PROVIDER:-mock}
+    ports: ['${EXTRACTOR_PORT:-8060}:8000']
+
+  # Imports n8n/workflows/*.json, the shared-secret credential, and publishes the workflows.
+  n8n-init:
+    image: n8nio/n8n:2.44.4
+    entrypoint: ['/bin/sh', '/init/init.sh']
+    environment: *n8n-env
+    volumes:
+      - ./n8n/init.sh:/init/init.sh:ro
+      - ./n8n/workflows:/init/workflows:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  n8n:
+    image: n8nio/n8n:2.44.4
+    restart: unless-stopped
+    environment:
+      <<: *n8n-env
+      N8N_HOST: ${N8N_HOST:-localhost}
+      WEBHOOK_URL: ${N8N_PUBLIC_URL:-http://localhost:5678}/
+      N8N_EDITOR_BASE_URL: ${N8N_PUBLIC_URL:-http://localhost:5678}
+      N8N_SECURE_COOKIE: 'false'
+      EXECUTIONS_DATA_PRUNE: 'true'
+      EXECUTIONS_DATA_MAX_AGE: '336'
+    ports: ['${N8N_PORT:-5678}:5678']
+    volumes:
+      - n8ndata:/home/node/.n8n
+      - ./inbox-drop:/inbox-drop
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:5678/healthz >/dev/null 2>&1 || exit 1']
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 30
+    depends_on:
+      n8n-init: { condition: service_completed_successfully }
+
+  # Creates the n8n owner account and a public-API key for the app's /workflows page.
+  n8n-setup:
+    image: n8nio/n8n:2.44.4
+    entrypoint: ['node', '/setup/setup.mjs']
+    environment:
+      N8N_URL: http://n8n:5678
+      N8N_OWNER_EMAIL: ${N8N_OWNER_EMAIL:-admin@invoicepilot.dev}
+      N8N_OWNER_PASSWORD: ${N8N_OWNER_PASSWORD:-Demo1234!}
+      API_KEY_FILE: /n8n-shared/api-key
+    volumes:
+      - ./n8n/setup.mjs:/setup/setup.mjs:ro
+      - n8nshared:/n8n-shared
+    depends_on:
+      n8n: { condition: service_healthy }
+
+  api:
+    build: ./api
+    image: invoicepilot-api:local
+    restart: unless-stopped
+    env_file: [{ path: .env, required: false }]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-invoicepilot}:${POSTGRES_PASSWORD:-invoicepilot}@postgres:5432/${POSTGRES_DB:-invoicepilot}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-jwt-secret-change-me-0123456789}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-dev-only-internal-secret-change-me}
+      APP_URL: ${APP_URL:-http://localhost:3060}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3060}
+      EXTRACTOR_URL: http://extractor:8000
+      N8N_URL: http://n8n:5678
+      N8N_PUBLIC_URL: ${N8N_PUBLIC_URL:-http://localhost:5678}
+      N8N_API_KEY_FILE: /n8n-shared/api-key
+      STORAGE_DIR: /data/storage
+      EXPORT_DIR: /data/exports
+      INBOX_DROP_DIR: /inbox-drop
+      SEED_DATA_DIR: /seed-data
+    ports: ['${API_PORT:-4060}:4060']
+    volumes:
+      - storage:/data/storage
+      - ./exports:/data/exports
+      - ./inbox-drop:/inbox-drop
+      - ./seed/output:/seed-data:ro
+      - n8nshared:/n8n-shared:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      extractor: { condition: service_healthy }
+    networks:
+      default:
+        aliases: [api]
+
+  # `make seed` runs this once: writes the 40 demo invoices (dated around today).
+  invoice-generator:
+    build: { context: ./seed }
+    image: invoicepilot-seed:local
+    profiles: [tools]
+    volumes:
+      - ./seed/output:/out
+      - ./inbox-drop:/inbox-drop
+
+volumes:
+  pgdata:
+  n8ndata:
+  n8nshared:
+  storage:
+
+networks:
+  default:
+    name: invoicepilot-net

@@ -6,7 +6,8 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 
 ### Phase 1 — Compose, n8n init import, skeletons, CI
 - [ ] Compose: postgres, n8n, n8n-init (import + publish), n8n-setup (owner + API key), extractor, api
-- [ ] API skeleton (Hono, health, migrations), CI (python + node + docker boot)
+- [x] API (Hono, health/ready, migrations at startup), Dockerfile
+- [ ] CI (python + node + docker boot)
 
 ### Phase 2 — Seed invoice generator
 - [x] 8 vendors × 3 layouts, 40 invoices with ground truth, deterministic
@@ -20,13 +21,16 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] `/extract`, `/render`, `/health`; accuracy ≥ 90% test; OCR path test
 
 ### Phase 4 — DB, internal API, rules, routing
-- [ ] Drizzle schema (spec §5), auth (CLERK/ADMIN), seed users
-- [ ] Internal API (shared secret) for n8n: documents, invoices, events
-- [ ] Rules: math, dates, vendor fuzzy match, duplicates (hash / vendor+number / vendor+total+7 days), anomalies (3× avg, bank change, missing PO)
-- [ ] Routing: auto-approve vs NEEDS_REVIEW with reasons; approval chain
+- [x] Drizzle schema (spec §5 + export log, notifications, email log), auth (CLERK/ADMIN), seed users
+- [x] Internal API (shared secret) for n8n: documents, invoices, events
+- [x] Rules: math, dates, vendor fuzzy match, duplicates (hash / vendor+number / vendor+total+7 days), anomalies (3× avg, bank change, missing PO)
+- [x] Routing: auto-approve vs NEEDS_REVIEW with reasons; approval chain
 
 ### Phase 5 — n8n workflows 01, 02, 99 + e2e
 ### Phase 6 — Review API (edits → corrections, live re-validation, approve/reject/duplicate)
+- [x] API done and tested (UI in the frontend repo)
 ### Phase 7 — Export workflow 03 (CSV default, Sheets optional), retries + notification
+- [x] API side: ExportProvider (CSV, Google Sheets, Xero stub), idempotent run, attempt log, failure → FAILED + notification, retry
+- [ ] Workflow 03
 ### Phase 8 — Notifications 04, dashboard, workflows API, vendors, settings
 ### Phase 9 — Email simulator, docs, final verification
