@@ -6,6 +6,12 @@ Everything here is real and measured on the seeded demo, except the items marked
 
 InvoicePilot: AI Invoice Processing Automation | n8n, FastAPI, OCR, OpenAI, Google Sheets
 
+## Live demo
+
+**https://invoicepilot.huzaifaswe.com** (password `Demo1234!` for every account): `admin@invoicepilot.dev`, `clerk@invoicepilot.dev`.
+
+Runs on the owner's VPS with seeded demo data and mock providers (no real SMS, email, payments or LLM calls), and the demo data resets nightly.
+
 ## Case study
 
 **Problem.** Accounts-payable teams type invoices into spreadsheets by hand. It's slow, and duplicates or fraudulent bank-detail changes slip through.
@@ -37,7 +43,7 @@ Measured with `make seed` + the 10 demo invoices sent through the Email simulato
 
 | Item | Where it goes | Status |
 |---|---|---|
-| Live demo URL | here + both READMEs | TODO (owner) |
+| Live demo URL | here | Done (2026-11-06): https://invoicepilot.huzaifaswe.com |
 | Loom video URL (script above) | here + Upwork | TODO (owner) |
 | Hero GIF: e-mail dropped → n8n executions → flagged invoice with the box highlighted | `invoicepilot-frontend/docs/hero.gif`, top of both READMEs | TODO (owner) |
 | OpenAI and/or Anthropic API key | backend `.env`: `EXTRACTION_PROVIDER` + key; then measure LLM accuracy on held-out/unseen layouts | TODO (owner) |
