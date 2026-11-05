@@ -1,0 +1,57 @@
+# Production override (VPS): docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# - No published ports: the web app (frontend repo) is the only public entry, via the reverse proxy.
+# - Every secret is required from .env (no dev fallbacks).
+# - n8n is NOT run from this repo in production. It is a shared, separate stack (/opt/projects/n8n)
+#   that imports this repo's n8n/workflows and joins the external `n8n-net` network. The bundled
+#   n8n services below are parked behind a profile; `api` and `extractor` join `n8n-net` under
+#   project-prefixed aliases so the workflows (API_BASE_URL / EXTRACTOR_BASE_URL) can reach them.
+# - The n8n public-API key for the /workflows page comes from N8N_API_KEY in .env, added once the
+#   n8n owner account exists. Until then that page reports n8n's API as unavailable; the
+#   pipeline (webhooks, folder watcher) does not need it.
+
+services:
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+  extractor:
+    ports: !reset []
+    mem_limit: 512m
+    networks:
+      default: {}
+      n8n:
+        aliases: [invoicepilot-extractor]
+
+  n8n-init:
+    profiles: [bundled-n8n]
+  n8n:
+    profiles: [bundled-n8n]
+    ports: !reset []
+  n8n-setup:
+    profiles: [bundled-n8n]
+
+  api:
+    ports: !reset []
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-invoicepilot}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-invoicepilot}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_URL: ${APP_URL:?set APP_URL in .env}
+      CORS_ORIGINS: ${APP_URL:?set APP_URL in .env}
+      N8N_URL: http://n8n:5678
+      N8N_PUBLIC_URL: ${N8N_PUBLIC_URL:?set N8N_PUBLIC_URL in .env}
+    depends_on: !override
+      postgres: { condition: service_healthy }
+      extractor: { condition: service_healthy }
+    networks:
+      default:
+        aliases: [api]
+      n8n:
+        aliases: [invoicepilot-api]
+
+networks:
+  n8n:
+    name: n8n-net
+    external: true
